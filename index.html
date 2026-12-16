@@ -5,23 +5,25 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Biblioteca Personal</title>
   <style>
-    :root { --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --muted: #94a3b8; --accent: #3b82f6; --accent-hover: #2563eb; }
-    body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); max-width: 1200px; margin: 0 auto; padding: 20px; }
-    header { display: flex; flex-direction: column; gap: 12px; margin-bottom: 24px; }
-    h1 { margin: 0; font-size: 1.6rem; }
-    input { width: 100%; padding: 14px 16px; font-size: 16px; background: var(--card); color: var(--text); border: 1px solid #334155; border-radius: 10px; box-sizing: border-box; outline: none; }
-    input:focus { border-color: var(--accent); }
+    :root { --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --muted: #94a3b8; --accent: #3b82f6; --accent-hover: #2563eb; --border: #334155; }
+    body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); max-width: 1200px; margin: 0 auto; padding: 16px; }
+    header { display: flex; flex-direction: column; gap: 12px; margin-bottom: 20px; }
+    h1 { margin: 0; font-size: 1.5rem; }
+    .controls { display: flex; gap: 10px; flex-wrap: wrap; }
+    input, select { padding: 12px 14px; font-size: 16px; background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 10px; outline: none; }
+    input { flex: 1; min-width: 220px; }
+    input:focus, select:focus { border-color: var(--accent); }
     #status { color: var(--muted); font-size: 0.9rem; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 18px; }
-    .card { background: var(--card); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; border: 1px solid #334155; }
-    .card-top { display: flex; gap: 12px; padding: 14px; flex: 1; }
-    .cover { width: 70px; height: 105px; object-fit: cover; border-radius: 4px; background: #334155; flex-shrink: 0; }
-    .info { display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; }
-    .title { font-weight: 600; font-size: 1rem; line-height: 1.3; margin-bottom: 4px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-    .author { color: var(--muted); font-size: 0.85rem; margin-bottom: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .meta { font-size: 0.75rem; color: #cbd5e1; }
-    .tags { font-size: 0.75rem; color: var(--muted); padding: 0 14px 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .btn { display: block; text-align: center; background: var(--accent); color: white; text-decoration: none; padding: 10px; font-weight: 600; font-size: 0.9rem; transition: background 0.2s; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+    .card { background: var(--card); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; justify-content: space-between; border: 1px solid var(--border); gap: 12px; }
+    .title { font-weight: 700; font-size: 1.05rem; line-height: 1.3; margin-bottom: 4px; color: #fff; }
+    .series { font-size: 0.8rem; color: #60a5fa; margin-bottom: 4px; font-weight: 500; }
+    .author { color: #cbd5e1; font-size: 0.9rem; margin-bottom: 8px; }
+    .meta { display: flex; flex-wrap: wrap; gap: 8px; font-size: 0.75rem; color: var(--muted); margin-bottom: 8px; }
+    .badge { background: #0f172a; padding: 2px 8px; border-radius: 4px; border: 1px solid var(--border); }
+    .synopsis { font-size: 0.82rem; color: #94a3b8; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+    .tags { font-size: 0.75rem; color: #64748b; margin-top: 6px; }
+    .btn { display: block; text-align: center; background: var(--accent); color: white; text-decoration: none; padding: 10px; border-radius: 6px; font-weight: 600; font-size: 0.9rem; transition: background 0.2s; }
     .btn:hover { background: var(--accent-hover); }
   </style>
 </head>
@@ -29,7 +31,16 @@
 
   <header>
     <h1>📚 Mi Biblioteca</h1>
-    <input type="text" id="search" placeholder="Buscar por título, autor o género..." disabled>
+    <div class="controls">
+      <input type="text" id="search" placeholder="Buscar por título, autor, colección o género..." disabled>
+      <select id="langFilter" disabled>
+        <option value="">Todos los idiomas</option>
+        <option value="Español" selected>Español</option>
+        <option value="Catalán">Catalán</option>
+        <option value="Inglés">Inglés</option>
+        <option value="Francés">Francés</option>
+      </select>
+    </div>
     <div id="status">Descargando catálogo...</div>
   </header>
 
@@ -38,71 +49,71 @@
   <script>
     let catalogo = [];
     const searchInput = document.getElementById('search');
+    const langFilter = document.getElementById('langFilter');
     const resultsDiv = document.getElementById('results');
     const statusDiv = document.getElementById('status');
 
-    // Cargar el JSON generado por GitHub Actions
     fetch('catalogo.json')
       .then(res => {
-        if (!res.ok) throw new Error("Aún no se ha generado catalogo.json. Ejecuta el workflow en GitHub Actions.");
+        if (!res.ok) throw new Error("Aún no se ha generado catalogo.json.");
         return res.json();
       })
       .then(data => {
         catalogo = data;
-        statusDiv.textContent = `${catalogo.length.toLocaleString()} libros disponibles.`;
         searchInput.disabled = false;
-        render(catalogo.slice(0, 40));
+        langFilter.disabled = false;
+        filtrar();
       })
       .catch(err => {
         statusDiv.textContent = err.message;
       });
 
-    // Búsqueda con pequeño retraso (debounce) para fluidez en móviles
     let timeout = null;
-    searchInput.addEventListener('input', (e) => {
+    searchInput.addEventListener('input', () => {
       clearTimeout(timeout);
-      timeout = setTimeout(() => {
-        const q = e.target.value.toLowerCase().trim();
-        if (!q) {
-          statusDiv.textContent = `${catalogo.length.toLocaleString()} libros disponibles (mostrando últimos 40).`;
-          render(catalogo.slice(0, 40));
-          return;
-        }
-        const terminos = q.split(/\s+/);
-        const filtrados = catalogo.filter(libro => {
-          const texto = `${libro.t} ${libro.a} ${libro.g}`.toLowerCase();
-          return terminos.every(term => texto.includes(term));
-        });
-        statusDiv.textContent = `Encontrados: ${filtrados.length.toLocaleString()} libros (mostrando máx. 60).`;
-        render(filtrados.slice(0, 60));
-      }, 200);
+      timeout = setTimeout(filtrar, 200);
     });
+    langFilter.addEventListener('change', filtrar);
+
+    function filtrar() {
+      const q = searchInput.value.toLowerCase().trim();
+      const lang = langFilter.value;
+      const terminos = q ? q.split(/\s+/) : [];
+
+      const filtrados = catalogo.filter(libro => {
+        if (lang && libro.i !== lang) return false;
+        if (terminos.length === 0) return true;
+        const texto = `${libro.t} ${libro.a} ${libro.g} ${libro.c}`.toLowerCase();
+        return terminos.every(term => texto.includes(term));
+      });
+
+      statusDiv.textContent = q 
+        ? `Encontrados: ${filtrados.length.toLocaleString()} libros (mostrando máx. 60).`
+        : `${filtrados.length.toLocaleString()} libros disponibles (mostrando novedades).`;
+        
+      render(filtrados.slice(0, 60));
+    }
 
     function render(lista) {
       resultsDiv.innerHTML = lista.map(libro => {
-        // Construir enlace magnet si solo viene el hash
-        const magnet = libro.m.startsWith('magnet:') ? libro.m : `magnet:?xt=urn:btih:${libro.m}`;
-        
-        // Construir URL de portada si existe código
-        let coverHtml = '';
-        if (libro.p) {
-          const imgUrl = libro.p.startsWith('http') ? libro.p : `https://images.epublibre.org/covers/${libro.p}.jpg`;
-          coverHtml = `<img class="cover" src="${imgUrl}" loading="lazy" onerror="this.style.display='none'">`;
-        }
+        const magnet = `magnet:?xt=urn:btih:${libro.m}&dn=${encodeURIComponent(libro.t)}`;
+        const serie = libro.c ? `${libro.c}${libro.vol ? ' #' + libro.vol : ''}` : '';
 
         return `
           <div class="card">
-            <div class="card-top">
-              ${coverHtml}
-              <div class="info">
-                <div>
-                  <div class="title" title="${escapeHtml(libro.t)}">${escapeHtml(libro.t)}</div>
-                  <div class="author" title="${escapeHtml(libro.a)}">${escapeHtml(libro.a)}</div>
-                </div>
-                ${libro.v ? `<div class="meta">⭐ ${escapeHtml(libro.v)}</div>` : ''}
+            <div>
+              ${serie ? `<div class="series">📖 ${escapeHtml(serie)}</div>` : ''}
+              <div class="title">${escapeHtml(libro.t)}</div>
+              <div class="author">${escapeHtml(libro.a || 'Autor desconocido')}</div>
+              <div class="meta">
+                ${libro.i ? `<span class="badge">${escapeHtml(libro.i)}</span>` : ''}
+                ${libro.y ? `<span class="badge">${escapeHtml(libro.y)}</span>` : ''}
+                ${libro.pag ? `<span class="badge">${escapeHtml(libro.pag)} págs.</span>` : ''}
+                ${libro.v ? `<span class="badge">⭐ ${escapeHtml(libro.v)}</span>` : ''}
               </div>
+              ${libro.s ? `<div class="synopsis">${escapeHtml(libro.s)}</div>` : ''}
+              ${libro.g ? `<div class="tags">${escapeHtml(libro.g)}</div>` : ''}
             </div>
-            <div class="tags" title="${escapeHtml(libro.g)}">${escapeHtml(libro.g)}</div>
             <a class="btn" href="${magnet}">Descargar (Magnet)</a>
           </div>
         `;
