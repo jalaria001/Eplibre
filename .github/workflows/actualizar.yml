@@ -1,0 +1,30 @@
+name: Actualizar catálogo desde epublibre
+
+on:
+  schedule:
+    - cron: '0 4 * * *' # Se ejecuta cada día a las 04:00 UTC
+  workflow_dispatch:    # Añade un botón "Run workflow" en GitHub para ejecutarlo manualmente
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Obtener código del repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Descargar ZIP y procesar CSV
+        run: python procesar.py
+
+      - name: Subir catálogo actualizado si hay cambios
+        run: |
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+          git add catalogo.json
+          git diff --quiet && git diff --staged --quiet || (git commit -m "Actualización automática del catálogo" && git push)
