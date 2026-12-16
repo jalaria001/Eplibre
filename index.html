@@ -14,16 +14,21 @@
     input { flex: 1; min-width: 220px; }
     input:focus, select:focus { border-color: var(--accent); }
     #status { color: var(--muted); font-size: 0.9rem; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
-    .card { background: var(--card); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; justify-content: space-between; border: 1px solid var(--border); gap: 12px; }
-    .title { font-weight: 700; font-size: 1.05rem; line-height: 1.3; margin-bottom: 4px; color: #fff; }
-    .series { font-size: 0.8rem; color: #60a5fa; margin-bottom: 4px; font-weight: 500; }
-    .author { color: #cbd5e1; font-size: 0.9rem; margin-bottom: 8px; }
-    .meta { display: flex; flex-wrap: wrap; gap: 8px; font-size: 0.75rem; color: var(--muted); margin-bottom: 8px; }
-    .badge { background: #0f172a; padding: 2px 8px; border-radius: 4px; border: 1px solid var(--border); }
-    .synopsis { font-size: 0.82rem; color: #94a3b8; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
-    .tags { font-size: 0.75rem; color: #64748b; margin-top: 6px; }
-    .btn { display: block; text-align: center; background: var(--accent); color: white; text-decoration: none; padding: 10px; border-radius: 6px; font-weight: 600; font-size: 0.9rem; transition: background 0.2s; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
+    .card { background: var(--card); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; justify-content: space-between; border: 1px solid var(--border); gap: 12px; }
+    .card-body { display: flex; gap: 14px; }
+    .cover-wrap { width: 85px; height: 128px; flex-shrink: 0; border-radius: 6px; overflow: hidden; background: linear-gradient(135deg, #1e3a8a, #0f172a); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; text-align: center; position: relative; }
+    .cover-wrap img { width: 100%; height: 100%; object-fit: cover; position: absolute; inset: 0; }
+    .cover-fallback { padding: 6px; font-size: 0.65rem; color: #93c5fd; line-height: 1.2; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+    .info { flex: 1; min-width: 0; }
+    .title { font-weight: 700; font-size: 1rem; line-height: 1.3; margin-bottom: 4px; color: #fff; }
+    .series { font-size: 0.78rem; color: #60a5fa; margin-bottom: 3px; font-weight: 500; }
+    .author { color: #cbd5e1; font-size: 0.88rem; margin-bottom: 6px; }
+    .meta { display: flex; flex-wrap: wrap; gap: 6px; font-size: 0.72rem; color: var(--muted); margin-bottom: 8px; }
+    .badge { background: #0f172a; padding: 2px 6px; border-radius: 4px; border: 1px solid var(--border); }
+    .synopsis { font-size: 0.8rem; color: #94a3b8; line-height: 1.38; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+    .tags { font-size: 0.72rem; color: #64748b; margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .btn { display: block; text-align: center; background: var(--accent); color: white; text-decoration: none; padding: 9px; border-radius: 6px; font-weight: 600; font-size: 0.9rem; transition: background 0.2s; }
     .btn:hover { background: var(--accent-hover); }
   </style>
 </head>
@@ -48,6 +53,7 @@
 
   <script>
     let catalogo = [];
+    const coverCache = new Map(); // Caché en memoria para no repetir búsquedas de portada
     const searchInput = document.getElementById('search');
     const langFilter = document.getElementById('langFilter');
     const resultsDiv = document.getElementById('results');
@@ -95,29 +101,72 @@
     }
 
     function render(lista) {
-      resultsDiv.innerHTML = lista.map(libro => {
+      resultsDiv.innerHTML = lista.map((libro, idx) => {
         const magnet = `magnet:?xt=urn:btih:${libro.m}&dn=${encodeURIComponent(libro.t)}`;
         const serie = libro.c ? `${libro.c}${libro.vol ? ' #' + libro.vol : ''}` : '';
+        const cachedCover = coverCache.get(libro.id);
 
         return `
           <div class="card">
-            <div>
-              ${serie ? `<div class="series">📖 ${escapeHtml(serie)}</div>` : ''}
-              <div class="title">${escapeHtml(libro.t)}</div>
-              <div class="author">${escapeHtml(libro.a || 'Autor desconocido')}</div>
-              <div class="meta">
-                ${libro.i ? `<span class="badge">${escapeHtml(libro.i)}</span>` : ''}
-                ${libro.y ? `<span class="badge">${escapeHtml(libro.y)}</span>` : ''}
-                ${libro.pag ? `<span class="badge">${escapeHtml(libro.pag)} págs.</span>` : ''}
-                ${libro.v ? `<span class="badge">⭐ ${escapeHtml(libro.v)}</span>` : ''}
+            <div class="card-body">
+              <div class="cover-wrap" id="cover-${idx}">
+                <div class="cover-fallback">${escapeHtml(libro.t)}</div>
+                ${cachedCover ? `<img src="${cachedCover}" alt="">` : ''}
               </div>
-              ${libro.s ? `<div class="synopsis">${escapeHtml(libro.s)}</div>` : ''}
-              ${libro.g ? `<div class="tags">${escapeHtml(libro.g)}</div>` : ''}
+              <div class="info">
+                ${serie ? `<div class="series">📖 ${escapeHtml(serie)}</div>` : ''}
+                <div class="title">${escapeHtml(libro.t)}</div>
+                <div class="author">${escapeHtml(libro.a || 'Autor desconocido')}</div>
+                <div class="meta">
+                  ${libro.i ? `<span class="badge">${escapeHtml(libro.i)}</span>` : ''}
+                  ${libro.y ? `<span class="badge">${escapeHtml(libro.y)}</span>` : ''}
+                  ${libro.pag ? `<span class="badge">${escapeHtml(libro.pag)} págs.</span>` : ''}
+                  ${libro.v ? `<span class="badge">⭐ ${escapeHtml(libro.v)}</span>` : ''}
+                </div>
+                ${libro.s ? `<div class="synopsis">${escapeHtml(libro.s)}</div>` : ''}
+                ${libro.g ? `<div class="tags">${escapeHtml(libro.g)}</div>` : ''}
+              </div>
             </div>
             <a class="btn" href="${magnet}">Descargar (Magnet)</a>
           </div>
         `;
       }).join('');
+
+      // Cargar portadas en segundo plano para los libros visibles
+      lista.forEach((libro, idx) => {
+        if (!coverCache.has(libro.id)) {
+          buscarPortada(libro, `cover-${idx}`);
+        }
+      });
+    }
+
+    async function buscarPortada(libro, containerId) {
+      // Limpiar título (quitar subtítulos entre paréntesis para mejorar aciertos)
+      const cleanTitle = libro.t.replace(/\s*\(.*?\)\s*/g, '').trim();
+      const firstAuthor = (libro.a || '').split(',')[0].trim();
+      const query = encodeURIComponent(`intitle:${cleanTitle} inauthor:${firstAuthor}`);
+
+      try {
+        const res = await fetch(`https://www.googleapis.com/books/v1/volumes?q=${query}&maxResults=1&fields=items(volumeInfo/imageLinks)`);
+        const data = await res.json();
+        const links = data.items?.[0]?.volumeInfo?.imageLinks;
+        const imgUrl = (links?.thumbnail || links?.smallThumbnail || '').replace('http://', 'https://');
+
+        if (imgUrl) {
+          coverCache.set(libro.id, imgUrl);
+          const container = document.getElementById(containerId);
+          if (container) {
+            const img = document.createElement('img');
+            img.src = imgUrl;
+            img.loading = 'lazy';
+            container.appendChild(img);
+          }
+        } else {
+          coverCache.set(libro.id, '');
+        }
+      } catch (e) {
+        // Si falla la petición, se queda el recuadro elegante con el título
+      }
     }
 
     function escapeHtml(str) {
