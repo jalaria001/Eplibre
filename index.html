@@ -18,8 +18,8 @@
     .card { background: var(--card); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; justify-content: space-between; border: 1px solid var(--border); gap: 12px; }
     .card-body { display: flex; gap: 14px; }
     .cover-wrap { width: 85px; height: 128px; flex-shrink: 0; border-radius: 6px; overflow: hidden; background: linear-gradient(135deg, #1e3a8a, #0f172a); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; text-align: center; position: relative; }
-    .cover-wrap img { width: 100%; height: 100%; object-fit: cover; position: absolute; inset: 0; }
-    .cover-fallback { padding: 6px; font-size: 0.65rem; color: #93c5fd; line-height: 1.2; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+    .cover-wrap img { width: 100%; height: 100%; object-fit: cover; position: absolute; inset: 0; z-index: 2; }
+    .cover-fallback { padding: 6px; font-size: 0.65rem; color: #93c5fd; line-height: 1.2; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; z-index: 1; }
     .info { flex: 1; min-width: 0; }
     .title { font-weight: 700; font-size: 1rem; line-height: 1.3; margin-bottom: 4px; color: #fff; }
     .series { font-size: 0.78rem; color: #60a5fa; margin-bottom: 3px; font-weight: 500; }
@@ -53,7 +53,8 @@
 
   <script>
     let catalogo = [];
-    const coverCache = new Map(); // Caché en memoria para no repetir búsquedas de portada
+    const coverCache = new Map();
+    let renderToken = 0; // Cancela cargas anteriores si el usuario sigue escribiendo
     const searchInput = document.getElementById('search');
     const langFilter = document.getElementById('langFilter');
     const resultsDiv = document.getElementById('results');
@@ -77,7 +78,7 @@
     let timeout = null;
     searchInput.addEventListener('input', () => {
       clearTimeout(timeout);
-      timeout = setTimeout(filtrar, 200);
+      timeout = setTimeout(filtrar, 250);
     });
     langFilter.addEventListener('change', filtrar);
 
@@ -94,13 +95,16 @@
       });
 
       statusDiv.textContent = q 
-        ? `Encontrados: ${filtrados.length.toLocaleString()} libros (mostrando máx. 60).`
+        ? `Encontrados: ${filtrados.length.toLocaleString()} libros (mostrando máx. 40).`
         : `${filtrados.length.toLocaleString()} libros disponibles (mostrando novedades).`;
         
-      render(filtrados.slice(0, 60));
+      render(filtrados.slice(0, 40));
     }
 
     function render(lista) {
+      renderToken++;
+      const currentToken = renderToken;
+
       resultsDiv.innerHTML = lista.map((libro, idx) => {
         const magnet = `magnet:?xt=urn:btih:${libro.m}&dn=${encodeURIComponent(libro.t)}`;
         const serie = libro.c ? `${libro.c}${libro.vol ? ' #' + libro.vol : ''}` : '';
@@ -111,7 +115,7 @@
             <div class="card-body">
               <div class="cover-wrap" id="cover-${idx}">
                 <div class="cover-fallback">${escapeHtml(libro.t)}</div>
-                ${cachedCover ? `<img src="${cachedCover}" alt="">` : ''}
+                ${cachedCover ? `<img src="${cachedCover}" alt="" onerror="this.remove()">` : ''}
               </div>
               <div class="info">
                 ${serie ? `<div class="series">📖 ${escapeHtml(serie)}</div>` : ''}
@@ -132,40 +136,72 @@
         `;
       }).join('');
 
-      // Cargar portadas en segundo plano para los libros visibles
-      lista.forEach((libro, idx) => {
-        if (!coverCache.has(libro.id)) {
-          buscarPortada(libro, `cover-${idx}`);
-        }
-      });
+      cargarPortadasEnCola(lista, currentToken);
     }
 
-    async function buscarPortada(libro, containerId) {
-      // Limpiar título (quitar subtítulos entre paréntesis para mejorar aciertos)
-      const cleanTitle = libro.t.replace(/\s*\(.*?\)\s*/g, '').trim();
-      const firstAuthor = (libro.a || '').split(',')[0].trim();
-      const query = encodeURIComponent(`intitle:${cleanTitle} inauthor:${firstAuthor}`);
+    async function cargarPortadasEnCola(lista, token) {
+      // Procesar de 4 en 4 para evitar bloqueos por exceso de peticiones
+      const concurrency = 4;
+      let index = 0;
 
-      try {
-        const res = await fetch(`https://www.googleapis.com/books/v1/volumes?q=${query}&maxResults=1&fields=items(volumeInfo/imageLinks)`);
-        const data = await res.json();
-        const links = data.items?.[0]?.volumeInfo?.imageLinks;
-        const imgUrl = (links?.thumbnail || links?.smallThumbnail || '').replace('http://', 'https://');
-
-        if (imgUrl) {
-          coverCache.set(libro.id, imgUrl);
-          const container = document.getElementById(containerId);
-          if (container) {
-            const img = document.createElement('img');
-            img.src = imgUrl;
-            img.loading = 'lazy';
-            container.appendChild(img);
+      async function worker() {
+        while (index < lista.length && token === renderToken) {
+          const currentIdx = index++;
+          const libro = lista[currentIdx];
+          if (!coverCache.has(libro.id)) {
+            await buscarPortada(libro, `cover-${currentIdx}`, token);
           }
-        } else {
-          coverCache.set(libro.id, '');
         }
-      } catch (e) {
-        // Si falla la petición, se queda el recuadro elegante con el título
+      }
+
+      await Promise.all(Array.from({ length: concurrency }, worker));
+    }
+
+    async function buscarPortada(libro, containerId, token) {
+      const cleanTitle = libro.t.replace(/\s*[\(\[].*?[\)\]]\s*/g, '').trim();
+      const firstAuthor = (libro.a || '').split(',')[0].replace(/&/g, '').trim();
+      let imgUrl = '';
+
+      // 1. Intentar con Open Library (más permisivo con peticiones múltiples)
+      try {
+        const olUrl = `https://openlibrary.org/search.json?title=${encodeURIComponent(cleanTitle)}&author=${encodeURIComponent(firstAuthor)}&limit=1&fields=cover_i`;
+        const res = await fetch(olUrl);
+        if (res.ok) {
+          const data = await res.json();
+          const coverId = data.docs?.[0]?.cover_i;
+          if (coverId) {
+            imgUrl = `https://covers.openlibrary.org/b/id/${coverId}-M.jpg`;
+          }
+        }
+      } catch (e) {}
+
+      // 2. Respaldo con Google Books (búsqueda flexible sin operadores estrictos)
+      if (!imgUrl && token === renderToken) {
+        try {
+          const q = encodeURIComponent(`${cleanTitle} ${firstAuthor}`);
+          const gbUrl = `https://www.googleapis.com/books/v1/volumes?q=${q}&maxResults=1`;
+          const res = await fetch(gbUrl);
+          if (res.ok) {
+            const data = await res.json();
+            const links = data.items?.[0]?.volumeInfo?.imageLinks;
+            const raw = links?.thumbnail || links?.smallThumbnail || '';
+            if (raw) {
+              imgUrl = raw.replace(/^http:/, 'https:');
+            }
+          }
+        } catch (e) {}
+      }
+
+      coverCache.set(libro.id, imgUrl);
+
+      if (imgUrl && token === renderToken) {
+        const container = document.getElementById(containerId);
+        if (container) {
+          const img = document.createElement('img');
+          img.src = imgUrl;
+          img.onerror = () => img.remove();
+          container.appendChild(img);
+        }
       }
     }
 
